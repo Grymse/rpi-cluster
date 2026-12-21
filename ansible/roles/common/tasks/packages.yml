@@ -21,3 +21,26 @@
     name: iscsid
     state: started
     enabled: true
+
+- name: Purge Wifi, Bluetooth, Audio and Hotkey Packages
+  ansible.builtin.apt:
+    name:
+      - wpasupplicant
+      - bluez
+      - pi-bluetooth
+      - triggerhappy
+      - alsa-utils
+    state: absent
+    purge: true
+    autoremove: true
+
+- name: Disable Wi-Fi and Bluetooth at the hardware level in boot config
+  ansible.builtin.lineinfile:
+    path: /boot/firmware/config.txt  # Use /boot/config.txt if on an older Pi OS version
+    line: "{{ item }}"
+    state: present
+    create: false
+  loop:
+    - "dtoverlay=disable-wifi"
+    - "dtoverlay=disable-bt"
+  notify: Reboot Raspberry Pi
