@@ -1,5 +1,5 @@
 # Internal master time servers
-{% for host in groups['worker_nodes'] %}
+{% for host in groups['master_nodes'] %}
 server {{ hostvars[host]['ansible_host'] }} iburst
 {% endfor %}
 

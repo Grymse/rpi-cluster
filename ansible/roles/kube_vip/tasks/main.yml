@@ -1,0 +1,71 @@
+---
+- name: Ensure the K3s auto-deploy manifest directory exists
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/server/manifests
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Deploy the Kube-VIP manifest
+  ansible.builtin.template:
+    src: kube-vip.yaml.j2
+    dest: /var/lib/rancher/k3s/server/manifests/kube-vip.yaml
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Wait for the Kube-VIP DaemonSet to become ready
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/k3s
+      - kubectl
+      - rollout
+      - status
+      - daemonset/kube-vip
+      - --namespace=kube-system
+      - --timeout=10s
+  register: kube_vip_rollout
+  changed_when: false
+  retries: 18
+  delay: 5
+  until: kube_vip_rollout.rc == 0
+
+- name: Wait for Kube-VIP to assign the API address
+  ansible.builtin.command:
+    argv:
+      - ip
+      - -o
+      - -4
+      - address
+      - show
+      - dev
+      - "{{ kube_vip_interface }}"
+  register: kube_vip_interface_addresses
+  changed_when: false
+  retries: 30
+  delay: 2
+  until: (kube_vip_address ~ "/32") in kube_vip_interface_addresses.stdout
+
+- name: Verify the Kubernetes API is healthy through the VIP
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/k3s
+      - kubectl
+      - "--server=https://{{ kube_vip_address }}:6443"
+      - get
+      - --raw=/readyz
+  register: kube_vip_api_ready
+  changed_when: false
+  retries: 15
+  delay: 2
+  until: kube_vip_api_ready.stdout == "ok"
+
+- name: Verify the API VIP is reachable from another cluster node
+  ansible.builtin.wait_for:
+    host: "{{ kube_vip_address }}"
+    port: 6443
+    state: started
+    timeout: 60
+  delegate_to: "{{ groups['worker_nodes'][0] }}"
+  become: false

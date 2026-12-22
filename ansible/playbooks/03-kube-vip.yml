@@ -1,0 +1,7 @@
+---
+- name: Deploy Kube-VIP for the K3s API
+  hosts: master_nodes[0]
+  gather_facts: false
+  become: true
+  roles:
+    - kube_vip

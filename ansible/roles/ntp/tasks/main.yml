@@ -11,8 +11,6 @@
   ansible.builtin.apt:
     name: chrony
     state: present
-    update_cache: true
-    cache_valid_time: 3600
 
 - name: Deploy Master Chrony Configuration
   ansible.builtin.template:
@@ -39,3 +37,31 @@
     name: chrony
     state: started
     enabled: true
+
+- name: Apply pending Chrony configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Chrony to synchronize with a time source
+  ansible.builtin.command: chronyc waitsync 30
+  changed_when: false
+
+- name: Check whether the system clock is synchronized
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: chrony_synchronization
+  changed_when: false
+
+- name: Step the system clock when Chrony reports it unsynchronized
+  ansible.builtin.command: chronyc makestep
+  when: chrony_synchronization.stdout != 'yes'
+
+- name: Verify Chrony has corrected the system clock
+  ansible.builtin.command: chronyc waitsync 12 0.1
+  changed_when: false
+
+- name: Confirm system time synchronization
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: chrony_synchronization
+  changed_when: false
+  until: chrony_synchronization.stdout == 'yes'
+  retries: 12
+  delay: 5

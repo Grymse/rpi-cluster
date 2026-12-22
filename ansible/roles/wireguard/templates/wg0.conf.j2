@@ -1,0 +1,21 @@
+[Interface]
+Address = {{ wireguard_server_address }}
+ListenPort = {{ wireguard_listen_port }}
+PrivateKey = {{ wireguard_server_private_key_value }}
+
+PostUp = iptables -A FORWARD -i %i -o {{ wireguard_lan_interface }} -s {{ wireguard_client_subnet }} -d {{ wireguard_lan_subnet }} -j ACCEPT
+PostUp = iptables -A FORWARD -i {{ wireguard_lan_interface }} -o %i -s {{ wireguard_lan_subnet }} -d {{ wireguard_client_subnet }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+PostUp = iptables -A FORWARD -i %i -j REJECT
+PostUp = iptables -t nat -A POSTROUTING -s {{ wireguard_client_subnet }} -d {{ wireguard_lan_subnet }} -o {{ wireguard_lan_interface }} -j MASQUERADE
+
+PostDown = iptables -t nat -D POSTROUTING -s {{ wireguard_client_subnet }} -d {{ wireguard_lan_subnet }} -o {{ wireguard_lan_interface }} -j MASQUERADE
+PostDown = iptables -D FORWARD -i {{ wireguard_lan_interface }} -o %i -s {{ wireguard_lan_subnet }} -d {{ wireguard_client_subnet }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+PostDown = iptables -D FORWARD -i %i -o {{ wireguard_lan_interface }} -s {{ wireguard_client_subnet }} -d {{ wireguard_lan_subnet }} -j ACCEPT
+PostDown = iptables -D FORWARD -i %i -j REJECT
+
+{% for peer in wireguard_peers %}
+[Peer]
+PublicKey = {{ peer.public_key }}
+AllowedIPs = {{ peer.allowed_ips }}
+
+{% endfor %}

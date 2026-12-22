@@ -1,0 +1,4 @@
+---
+wireguard_peers:
+  - public_key: "aM+b2Jeun4M8EHhYaNthrWIxxAAmCL6CnrR0HXzzgy0="
+    allowed_ips: 10.99.0.2/32

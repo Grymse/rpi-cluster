@@ -25,12 +25,40 @@ ansible all -m ping
 # Run playbook
 ansible-playbook -i inventory/hosts.ini playbooks/01-bootstrap.yml
 
-# Setup full system
+# Configure and verify time synchronization
+ansible-playbook -i inventory/hosts.ini playbooks/ntp.yml
+
+# Install WireGuard on rpi5-1
+ansible-playbook -i inventory/hosts.ini playbooks/wireguard.yml
+
+# Run a 60-minute simultaneous CPU, memory, and disk stress test
+ansible-playbook -i inventory/hosts.ini --forks 8 playbooks/stress-test.yml
+
+# Prepare system prerequisites
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml
 
 # Shutdown
 ansible-playbook -i inventory/hosts.ini playbooks/shutdown.yml
 ```
+
+The stress test installs `stress-ng` if needed, then runs CPU, memory, and root-disk load on every node in `k3s_cluster` concurrently for 60 minutes. Run it during a maintenance window: it can make cluster services slow or unavailable. It reports temperatures and, when `vcgencmd` is installed, firmware throttle flags before and after. This is a high-load stability test, not a direct measurement of power draw in watts.
+
+K3s is brought up in stages rather than through `site.yml`. Run the playbooks from the `ansible` directory:
+
+```sh
+# Bootstrap rpi4-1 with the API VIP in its TLS certificate
+ansible-playbook playbooks/02-k3s-masters.yml
+
+# Advertise the API VIP from the first server
+ansible-playbook playbooks/03-kube-vip.yml
+
+# Join the remaining control-plane servers, then the worker nodes
+ansible-playbook playbooks/04-k3s-additional-masters.yml
+ansible-playbook playbooks/05-k3s-workers.yml
+ansible-playbook playbooks/06-cluster-placement.yml
+```
+
+Kube-VIP is configured for API VIP failover only; it does not provide LoadBalancer IPs for Kubernetes services. The staged playbooks are not run by the base-prerequisites command.
 
 
 ## Installing a new node

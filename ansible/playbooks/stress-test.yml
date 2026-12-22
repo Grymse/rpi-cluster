@@ -1,0 +1,112 @@
+---
+- name: Preflight, install stress-ng, and stress every cluster node
+  hosts: k3s_cluster
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Check that /var/tmp is backed by the root filesystem
+      ansible.builtin.command: findmnt -T /var/tmp -n -o TARGET
+      register: stress_test_mount
+      changed_when: false
+
+    - name: Refuse to run if the stress files would use a non-root filesystem
+      ansible.builtin.assert:
+        that:
+          - stress_test_mount.stdout == "/"
+        fail_msg: "/var/tmp is not on the root filesystem; refusing to stress a different filesystem."
+
+    - name: Check free space for the disk stressor
+      ansible.builtin.command: df -Pm /var/tmp
+      register: stress_test_free_space
+      changed_when: false
+
+    - name: Require at least 2 GiB free on the root filesystem
+      ansible.builtin.assert:
+        that:
+          - stress_test_free_space.stdout_lines[-1].split()[3] | int >= 2048
+        fail_msg: "At least 2 GiB must be free on the root filesystem for the disk stressor."
+
+    - name: Install stress-ng
+      ansible.builtin.apt:
+        name: stress-ng
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Capture temperature and firmware throttle status before the test
+      ansible.builtin.shell: |
+        for zone in /sys/class/thermal/thermal_zone*; do
+          [ -r "$zone/temp" ] || continue
+          printf '%s=' "$(cat "$zone/type")"
+          awk '{ printf "%.1f C\n", $1 / 1000 }' "$zone/temp"
+        done
+        if command -v vcgencmd >/dev/null 2>&1; then
+          vcgencmd get_throttled
+        else
+          echo "vcgencmd unavailable; firmware throttle flags not collected"
+        fi
+      register: stress_test_health_before
+      changed_when: false
+
+    - name: Start a 60-minute CPU, memory, and disk stress test
+      ansible.builtin.command:
+        argv:
+          - stress-ng
+          - --cpu
+          - "0"
+          - --vm
+          - "1"
+          - --vm-bytes
+          - 70%
+          - --vm-keep
+          - --hdd
+          - "1"
+          - --hdd-bytes
+          - 1G
+          - --temp-path
+          - /var/tmp
+          - --timeout
+          - 3600s
+          - --metrics-brief
+      async: 3720
+      poll: 0
+      register: stress_test_job
+      changed_when: false
+
+    - name: Wait for the stress test to finish on every node
+      ansible.builtin.async_status:
+        jid: "{{ stress_test_job.ansible_job_id }}"
+      register: stress_test_result
+      until: stress_test_result.finished | default(false)
+      retries: 62
+      delay: 60
+
+    - name: Remove the completed asynchronous job record
+      ansible.builtin.async_status:
+        jid: "{{ stress_test_job.ansible_job_id }}"
+        mode: cleanup
+      changed_when: false
+
+    - name: Capture temperature and firmware throttle status after the test
+      ansible.builtin.shell: |
+        for zone in /sys/class/thermal/thermal_zone*; do
+          [ -r "$zone/temp" ] || continue
+          printf '%s=' "$(cat "$zone/type")"
+          awk '{ printf "%.1f C\n", $1 / 1000 }' "$zone/temp"
+        done
+        if command -v vcgencmd >/dev/null 2>&1; then
+          vcgencmd get_throttled
+        else
+          echo "vcgencmd unavailable; firmware throttle flags not collected"
+        fi
+      register: stress_test_health_after
+      changed_when: false
+
+    - name: Report stress test metrics and before/after health
+      ansible.builtin.debug:
+        msg:
+          - "Node: {{ inventory_hostname }}"
+          - "stress-ng output: {{ stress_test_result.stdout | default('No stdout') }}"
+          - "Before: {{ stress_test_health_before.stdout_lines | join('; ') }}"
+          - "After: {{ stress_test_health_after.stdout_lines | join('; ') }}"

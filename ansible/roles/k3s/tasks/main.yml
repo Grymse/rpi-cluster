@@ -1,0 +1,54 @@
+---
+- name: Validate K3s role settings
+  ansible.builtin.assert:
+    that:
+      - k3s_node_role in ['server', 'agent']
+      - k3s_version is defined
+      - k3s_config is defined
+
+- name: Ensure K3s configuration directory exists
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write K3s configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  no_log: true
+  notify: Restart K3s service
+
+- name: Install K3s if it is not already installed
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl -sfL https://get.k3s.io | sh -
+  args:
+    executable: /bin/bash
+    creates: /usr/local/bin/k3s
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    INSTALL_K3S_EXEC: "{{ k3s_node_role }}"
+
+- name: Ensure K3s service is enabled and running
+  ansible.builtin.systemd:
+    name: "{{ k3s_service_name }}"
+    enabled: true
+    state: started
+
+- name: Read installed K3s version
+  ansible.builtin.command: /usr/local/bin/k3s --version
+  register: k3s_installed_version
+  changed_when: false
+
+- name: Verify the installed K3s version matches the pin
+  ansible.builtin.assert:
+    that:
+      - k3s_version in k3s_installed_version.stdout
+    fail_msg: "The installed K3s version does not match k3s_version."

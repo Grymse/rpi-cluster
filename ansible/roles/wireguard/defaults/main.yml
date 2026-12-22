@@ -1,0 +1,7 @@
+---
+wireguard_listen_port: 63394
+wireguard_server_address: 10.99.0.1/24
+wireguard_client_subnet: 10.99.0.0/24
+wireguard_lan_interface: eth0
+wireguard_lan_subnet: 192.168.0.0/24
+wireguard_peers: []

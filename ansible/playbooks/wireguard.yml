@@ -1,0 +1,7 @@
+---
+- name: Install WireGuard on rpi5-1
+  hosts: rpi5-1
+  gather_facts: true
+  become: true
+  roles:
+    - wireguard

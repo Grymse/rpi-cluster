@@ -1,0 +1,83 @@
+---
+- name: Install WireGuard and firewall tools
+  ansible.builtin.apt:
+    name:
+      - wireguard-tools
+      - iptables
+    state: present
+
+- name: Ensure WireGuard configuration directory exists
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Check for the WireGuard server private key
+  ansible.builtin.stat:
+    path: /etc/wireguard/wg0.key
+  register: wireguard_private_key_file
+
+- name: Generate the WireGuard server private key
+  ansible.builtin.command: wg genkey
+  register: wireguard_generated_private_key
+  changed_when: true
+  no_log: true
+  when: not wireguard_private_key_file.stat.exists
+
+- name: Store the WireGuard server private key
+  ansible.builtin.copy:
+    content: "{{ wireguard_generated_private_key.stdout }}"
+    dest: /etc/wireguard/wg0.key
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when: not wireguard_private_key_file.stat.exists
+
+- name: Read the WireGuard server private key for configuration
+  ansible.builtin.slurp:
+    src: /etc/wireguard/wg0.key
+  register: wireguard_server_private_key
+  no_log: true
+
+- name: Persist IPv4 forwarding for LAN access
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: '1'
+    state: present
+    sysctl_file: /etc/sysctl.d/90-wireguard.conf
+    reload: true
+
+- name: Configure the WireGuard interface
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    owner: root
+    group: root
+    mode: '0600'
+  vars:
+    wireguard_server_private_key_value: "{{ wireguard_server_private_key.content | b64decode | trim }}"
+  no_log: true
+  notify: Restart WireGuard
+
+- name: Apply pending WireGuard configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start WireGuard
+  ansible.builtin.systemd:
+    name: wg-quick@wg0.service
+    state: started
+    enabled: true
+
+- name: Read the WireGuard server public key
+  ansible.builtin.command: wg show wg0 public-key
+  register: wireguard_public_key
+  changed_when: false
+
+- name: Verify the WireGuard interface is listening on the configured port
+  ansible.builtin.command: wg show wg0 listen-port
+  register: wireguard_active_port
+  changed_when: false
+  failed_when: wireguard_active_port.stdout | int != wireguard_listen_port | int

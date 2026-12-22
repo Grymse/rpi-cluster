@@ -1,0 +1,57 @@
+---
+- name: Configure K3s workload placement
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    ansible_become: false
+  tasks:
+    - name: Label dev nodes
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - label
+          - node
+          - "{{ item }}"
+          - cluster.rpi/node-group=dev
+          - --overwrite
+      loop: "{{ groups['dev_nodes'] }}"
+      changed_when: true
+
+    - name: Label compute nodes
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - label
+          - node
+          - "{{ item }}"
+          - cluster.rpi/node-group=compute
+          - --overwrite
+      loop: "{{ groups['compute_nodes'] }}"
+      changed_when: true
+
+    - name: Label data nodes
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - label
+          - node
+          - "{{ item }}"
+          - cluster.rpi/node-group=data
+          - --overwrite
+      loop: "{{ groups['data_nodes'] }}"
+      changed_when: true
+
+    - name: Reserve control-plane nodes with a NoSchedule taint
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - taint
+          - node
+          - "{{ item }}"
+          - node-role.kubernetes.io/control-plane=true:NoSchedule
+          - --overwrite
+      loop: "{{ groups['master_nodes'] }}"
+      changed_when: true
+

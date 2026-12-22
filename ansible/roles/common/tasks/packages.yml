@@ -43,4 +43,4 @@
   loop:
     - "dtoverlay=disable-wifi"
     - "dtoverlay=disable-bt"
-  notify: Reboot Raspberry Pi
+  notify: Reboot Node

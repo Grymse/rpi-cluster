@@ -1,0 +1,29 @@
+---
+- name: Join worker nodes to K3s cluster
+  hosts: worker_nodes
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Wait for the API VIP before joining agents
+      ansible.builtin.wait_for:
+        host: "{{ k3s_api_vip }}"
+        port: 6443
+        state: started
+        timeout: 60
+
+    - name: Read the initial server token
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      delegate_to: "{{ groups['master_nodes'][0] }}"
+      register: k3s_join_token
+      no_log: true
+
+    - name: Configure the K3s agent
+      ansible.builtin.include_role:
+        name: k3s
+      vars:
+        k3s_node_role: agent
+        k3s_config:
+          node-ip: "{{ ansible_host }}"
+          server: "https://{{ k3s_api_vip }}:6443"
+          token: "{{ k3s_join_token.content | b64decode | trim }}"
